@@ -45,7 +45,7 @@
           <p id="backupReminderText">Sudah lebih dari 7 hari Anda belum backup.</p>
         </div>
         <div class="banner-actions">
-          <button class="btn btn-small btn-primary" id="reminderBackup">Backup Sekarang</button>
+          <button class="btn btn-small btn-wa" id="reminderBackup">📤 Kirim Backup ke WhatsApp</button>
           <button class="btn btn-small btn-ghost" id="reminderLater">Nanti</button>
         </div>
       </div>
@@ -161,9 +161,20 @@
         <h2 class="card-title">Backup &amp; Restore</h2>
         <p class="card-sub" id="lastBackupText">Belum pernah backup.</p>
         <p class="note">Data hanya tersimpan di HP ini. Simpan file backup di tempat aman (Google Drive, WhatsApp ke diri sendiri, atau komputer) supaya tidak hilang kalau HP rusak, ganti HP, atau data browser terhapus.</p>
+        <label class="field">
+          <span>Backup otomatis ke WhatsApp</span>
+          <select id="setBackupWa">
+            <option value="1">Setiap hari</option>
+            <option value="3">Setiap 3 hari</option>
+            <option value="7">Setiap minggu</option>
+            <option value="0">Mati (hanya pengingat 7 hari)</option>
+          </select>
+        </label>
+        <p class="note">Saat jadwalnya tiba, aplikasi menawarkan kirim file backup. Pilih <strong>WhatsApp</strong> → chat ke <strong>diri sendiri</strong> (atau grup khusus backup). Untuk memulihkan: unduh file dari chat itu, lalu <strong>Restore dari File Backup</strong>.</p>
+        <button class="btn btn-wa btn-block" id="btnBackupWa">📤 Kirim Backup ke WhatsApp Sekarang</button>
         <button class="btn btn-primary btn-block" id="btnBackup">💾 Backup Data (JSON)</button>
         <button class="btn btn-outline btn-block" id="btnRestore">📂 Restore dari File Backup</button>
-        <input type="file" id="fileRestore" accept=".json,application/json" hidden>
+        <input type="file" id="fileRestore" accept=".json,.txt,application/json,text/plain" hidden>
       </div>
 
       <div class="card">

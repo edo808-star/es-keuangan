@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.7.0';
+  const APP_VERSION = '1.8.0';
   const HARI_MS = 24 * 60 * 60 * 1000;
   const BATAS_BACKUP_HARI = 7;
   const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -17,7 +17,7 @@
     transaksi: [],
     bulan: bulanIni(),
     buku: 'pribadi',            // buku aktif: 'pribadi' | 'usaha'
-    pengaturan: { namaUsaha: '', waKontak: [], waOtomatis: true, waAksi: 'sekaligus', saldoAwal: { pribadi: 0, usaha: 0 } },
+    pengaturan: { namaUsaha: '', waKontak: [], waOtomatis: true, waAksi: 'sekaligus', backupWa: 1, saldoAwal: { pribadi: 0, usaha: 0 } },
     filterJenis: 'semua',
     filterKategori: '',
     view: 'beranda',
@@ -1002,9 +1002,9 @@
   }
 
   /* ============ Backup & restore ============ */
-  async function backup() {
+  async function buatDataBackup() {
     const [kategori, transaksi] = await Promise.all([DB.semua('kategori'), DB.semua('transaksi')]);
-    const data = {
+    return {
       aplikasi: 'ES Keuangan',
       format: 2,
       versi_aplikasi: APP_VERSION,
@@ -1014,14 +1014,95 @@
       kategori,
       transaksi
     };
+  }
+  async function catatBackup() {
+    await DB.setMeta('lastBackup', new Date().toISOString());
+    await DB.setMeta('snoozeBackup', null);
+    renderInfoBackup();
+    cekPengingatBackup();
+  }
+  async function backup() {
+    const data = await buatDataBackup();
     const namaFile = 'es-keuangan-backup-' + hariIni() + '.json';
     const ok = await simpanFile(JSON.stringify(data, null, 2), namaFile, 'application/json');
     if (!ok) { toast('Backup dibatalkan'); return; }
-    await DB.setMeta('lastBackup', new Date().toISOString());
-    await DB.setMeta('snoozeBackup', null);
+    await catatBackup();
     toast('Backup tersimpan: ' + namaFile);
-    renderInfoBackup();
+  }
+
+  /* ---- Backup ke WhatsApp lewat menu Bagikan (file .json; .txt jika HP menolak .json) ---- */
+  function intervalBackup(p) {
+    const n = Number(p && p.backupWa);
+    return [0, 1, 3, 7].includes(n) ? n : 1;
+  }
+  function fileBackup(isi, tanggal) {
+    const dasar = 'es-keuangan-backup-' + tanggal;
+    const calon = [new File([isi], dasar + '.json', { type: 'application/json' }), new File([isi], dasar + '.txt', { type: 'text/plain' })];
+    if (!navigator.canShare) return null;
+    return calon.find((f) => { try { return navigator.canShare({ files: [f] }); } catch (_) { return false; } }) || null;
+  }
+  let backupWaJalan = false;
+  async function kirimBackupWa(dataSiap) {
+    if (backupWaJalan) return;
+    backupWaJalan = true;
+    try {
+      const data = dataSiap || await buatDataBackup();
+      const isi = JSON.stringify(data, null, 2);
+      const file = navigator.share ? fileBackup(isi, hariIni()) : null;
+      if (!file) {
+        // HP/browser tidak bisa membagikan file → unduh, lalu kirim manual
+        await simpanFile(isi, 'es-keuangan-backup-' + hariIni() + '.json', 'application/json');
+        await catatBackup();
+        info('File backup diunduh', 'HP ini tidak bisa mengirim file langsung ke WhatsApp. File <strong>es-keuangan-backup-' + hariIni() + '.json</strong> ada di folder <strong>Download</strong> — kirim file itu ke WhatsApp diri sendiri.');
+        return;
+      }
+      const teks = '💾 Backup ES Keuangan ' + new Date().getDate() + ' ' + BULAN[new Date().getMonth()] + ' ' + new Date().getFullYear() + ' — ' + data.transaksi.length + ' transaksi.\n' +
+        'Simpan file ini. Untuk memulihkan: unduh file, buka ES Keuangan → Pengaturan → Restore dari File Backup.';
+      await navigator.share({ files: [file], text: teks, title: file.name });
+      await catatBackup();
+      toast('Backup terkirim ✔');
+    } catch (ex) {
+      if (ex && ex.name === 'AbortError') toast('Backup belum dikirim');
+      else info('Gagal mengirim backup', esc((ex && ex.message) || 'Menu Bagikan tidak bisa dibuka.') + '<br><br>Coba lagi, atau pakai tombol <strong>💾 Backup Data (JSON)</strong>.');
+    } finally {
+      backupWaJalan = false;
+    }
+  }
+  /** Selisih hari kalender antara tanggal ISO dan hari ini (waktu HP) */
+  function hariSejak(iso) {
+    const d = new Date(iso);
+    const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const n = new Date();
+    const b = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    return Math.round((b - a) / HARI_MS);
+  }
+  /** Sudah waktunya backup otomatis? (ada transaksi & jadwal sudah lewat) */
+  async function jatuhTempoBackup() {
+    const iv = intervalBackup(state.pengaturan);
+    if (!iv || !state.transaksi.length) return false;
+    const last = await DB.getMeta('lastBackup');
+    return !last || hariSejak(last) >= iv;
+  }
+  /** Tawarkan kirim backup ke WhatsApp, paling sering sekali sehari */
+  async function tawarkanBackupWa() {
+    if (antrianWa || backupWaJalan || !$('dialogOverlay').hidden || !$('sheetOverlay').hidden || !$('waOverlay').hidden) return;
+    if (!(await jatuhTempoBackup())) return;
+    if ((await DB.getMeta('backupWaDitanya')) === hariIni()) return;
+    await DB.setMeta('backupWaDitanya', hariIni());
+    const data = await buatDataBackup(); // disiapkan dulu supaya menu Bagikan langsung terbuka saat tombol diketuk
+    const last = await DB.getMeta('lastBackup');
+    const pilihan = await dialog('💾 Waktunya backup',
+      '<p>' + (last ? 'Backup terakhir ' + hariSejak(last) + ' hari lalu.' : 'Data Anda belum pernah di-backup.') +
+      ' Kirim file backup (' + data.transaksi.length + ' transaksi) ke WhatsApp supaya data aman walau HP rusak atau data browser terhapus.</p>' +
+      '<p class="note">Pilih <strong>WhatsApp</strong> → chat ke <strong>diri sendiri</strong>.</p>',
+      [{ label: '📤 Kirim Backup ke WhatsApp', nilai: 'kirim', kelas: 'btn-wa btn-lg' }, { label: 'Nanti', nilai: null, kelas: 'btn-ghost' }]);
+    if (pilihan === 'kirim') kirimBackupWa(data);
+  }
+  async function simpanBackupWa() {
+    state.pengaturan.backupWa = intervalBackup({ backupWa: $('setBackupWa').value });
+    await DB.setMeta('pengaturan', state.pengaturan);
     cekPengingatBackup();
+    toast(state.pengaturan.backupWa ? 'Backup otomatis ke WhatsApp aktif' : 'Backup otomatis dimatikan');
   }
 
   function validasiBackup(obj) {
@@ -1047,6 +1128,7 @@
       waKontak: normalKontak(obj.pengaturan),
       waOtomatis: obj.pengaturan.waOtomatis !== false,
       waAksi: typeof obj.pengaturan.waAksi === 'string' ? obj.pengaturan.waAksi.slice(0, 80) : 'sekaligus',
+      backupWa: intervalBackup(obj.pengaturan),
       saldoAwal: normalSaldoAwal(obj.pengaturan.saldoAwal)
     } : null;
     return { kategori, transaksi, pengaturan, diekspor_pada: obj.diekspor_pada };
@@ -1095,6 +1177,7 @@
   }
 
   async function renderInfoBackup() {
+    $('setBackupWa').value = String(intervalBackup(state.pengaturan));
     const last = await DB.getMeta('lastBackup');
     const el = $('lastBackupText');
     if (!last) { el.textContent = 'Belum pernah backup.'; return; }
@@ -1111,11 +1194,12 @@
     let acuan = last || mulai;
     if (!acuan) acuan = state.transaksi.reduce((m, t) => (t.dibuat_pada < m ? t.dibuat_pada : m), new Date().toISOString());
     const selisih = sekarang - new Date(acuan).getTime();
-    if (selisih <= BATAS_BACKUP_HARI * HARI_MS) { banner.hidden = true; return; }
-    const hari = Math.floor(selisih / HARI_MS);
+    const iv = intervalBackup(state.pengaturan);
+    const telat = iv ? (!last || hariSejak(last) >= iv) : selisih > BATAS_BACKUP_HARI * HARI_MS;
+    if (!telat) { banner.hidden = true; return; }
     $('backupReminderText').textContent = last
-      ? 'Backup terakhir ' + hari + ' hari lalu. Simpan backup baru supaya data aman jika HP hilang atau rusak.'
-      : 'Anda belum pernah backup sejak ' + hari + ' hari lalu. Data hanya ada di HP ini — simpan backup supaya aman.';
+      ? 'Backup terakhir ' + hariSejak(last) + ' hari lalu. Kirim backup baru ke WhatsApp supaya data aman jika HP rusak atau data terhapus.'
+      : 'Data Anda belum pernah di-backup dan hanya ada di HP ini. Kirim backup ke WhatsApp supaya aman.';
     banner.hidden = false;
   }
 
@@ -1323,7 +1407,9 @@
     }));
 
     $('btnBackup').onclick = backup;
-    $('reminderBackup').onclick = backup;
+    $('reminderBackup').onclick = () => kirimBackupWa();
+    $('btnBackupWa').onclick = () => kirimBackupWa();
+    $('setBackupWa').addEventListener('change', simpanBackupWa);
     $('reminderLater').onclick = async () => {
       await DB.setMeta('snoozeBackup', new Date(Date.now() + HARI_MS).toISOString());
       $('backupReminder').hidden = true;
@@ -1345,7 +1431,7 @@
 
     // Saat aplikasi dibuka lagi (mis. keesokan hari), segarkan label "Hari ini" & pengingat
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { kembaliDariWa(); renderDaftar(); cekPengingatBackup(); renderInfoBackup(); }
+      if (document.visibilityState === 'visible') { kembaliDariWa(); renderDaftar(); cekPengingatBackup(); renderInfoBackup(); setTimeout(tawarkanBackupWa, 1500); }
     });
   }
 
@@ -1366,6 +1452,7 @@
     renderInfoBackup();
     renderInfoStorage();
     cekPengingatBackup();
+    setTimeout(tawarkanBackupWa, 1200);
   }
 
   mulai();
