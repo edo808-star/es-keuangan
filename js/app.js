@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.8.0';
+  const APP_VERSION = '1.9.0';
   const HARI_MS = 24 * 60 * 60 * 1000;
   const BATAS_BACKUP_HARI = 7;
   const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -977,6 +977,14 @@
   /* ============ Simpan file (download / share) ============ */
   async function simpanFile(isi, namaFile, mime) {
     const blob = new Blob([isi], { type: mime });
+    if (window.ES_APK) {
+      // Aplikasi Android: simpan ke folder Download lewat Android
+      const hasil = window.AndroidBridge.saveFile(namaFile, mime, await window.esKeBase64(blob));
+      if (hasil === 'ok') { toast('Tersimpan di folder Download: ' + namaFile); return true; }
+      if (hasil === 'bagikan') return true;
+      info('Gagal menyimpan file', 'File tidak bisa disimpan ke folder Download. Coba lagi.');
+      return false;
+    }
     // iPhone/iPad: lembar "Bagikan" lebih andal (bisa Simpan ke File, kirim WhatsApp, dll.)
     if (isIOS() && navigator.canShare) {
       try {
@@ -1084,8 +1092,13 @@
     return !last || hariSejak(last) >= iv;
   }
   /** Tawarkan kirim backup ke WhatsApp, paling sering sekali sehari */
+  let tawarBackupJalan = false;
   async function tawarkanBackupWa() {
-    if (antrianWa || backupWaJalan || !$('dialogOverlay').hidden || !$('sheetOverlay').hidden || !$('waOverlay').hidden) return;
+    if (tawarBackupJalan || antrianWa || backupWaJalan || !$('dialogOverlay').hidden || !$('sheetOverlay').hidden || !$('waOverlay').hidden) return;
+    tawarBackupJalan = true;
+    try { await tawarkanBackupWa2(); } finally { tawarBackupJalan = false; }
+  }
+  async function tawarkanBackupWa2() {
     if (!(await jatuhTempoBackup())) return;
     if ((await DB.getMeta('backupWaDitanya')) === hariIni()) return;
     await DB.setMeta('backupWaDitanya', hariIni());
@@ -1227,6 +1240,10 @@
   function setupInstal() {
     const btn = $('btnInstal');
     const chip = $('btnInstalHeader');
+    if (window.ES_APK) {
+      $('instalStatus').textContent = '✔ Anda memakai aplikasi Android ES Keuangan. Data tersimpan di aplikasi ini dan tidak terhapus saat data browser dihapus.';
+      return;
+    }
     if (isStandalone()) {
       $('instalStatus').textContent = '✔ Aplikasi sudah terinstal dan berjalan sebagai aplikasi.';
       return;
@@ -1264,8 +1281,29 @@
     $('btnInstalHeader').hidden = true;
   }
 
+  /* ============ Pembaruan APK (cek rilis terbaru di GitHub saat online) ============ */
+  const URL_RILIS_API = 'https://api.github.com/repos/edo808-star/es-keuangan/releases/latest';
+  const URL_APK = 'https://github.com/edo808-star/es-keuangan/releases/latest/download/es-keuangan.apk';
+  let cekApkTerakhir = 0;
+  async function cekUpdateApk() {
+    if (!navigator.onLine || Date.now() - cekApkTerakhir < 6 * 60 * 60 * 1000) return;
+    cekApkTerakhir = Date.now();
+    try {
+      const r = await fetch(URL_RILIS_API, { cache: 'no-store' });
+      if (!r.ok) return;
+      const rilis = await r.json();
+      const m = /^apk-(\d+)$/.exec(rilis.tag_name || '');
+      if (!m || Number(m[1]) <= window.AndroidBridge.versionCode()) return;
+      $('updateBanner').querySelector('p').textContent = 'Unduh lalu pasang APK baru. Data Anda tidak akan hilang (jangan uninstall aplikasi lama).';
+      $('updateBanner').hidden = false;
+      $('btnUpdate').textContent = 'Unduh Versi Baru';
+      $('btnUpdate').onclick = () => window.AndroidBridge.openUrl(URL_APK);
+    } catch (_) { /* offline / gagal: abaikan */ }
+  }
+
   /* ============ Service worker ============ */
   function setupServiceWorker() {
+    if (window.ES_APK) { cekUpdateApk(); return; } // APK: file aplikasi ada di dalam APK
     if (!('serviceWorker' in navigator)) return;
     if (!(location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) return;
     let muatUlang = false;
@@ -1307,6 +1345,10 @@
   }
   async function renderInfoStorage() {
     const el = $('storageInfo');
+    if (window.ES_APK) {
+      el.textContent = 'Jumlah data: ' + state.transaksi.length + ' transaksi, ' + state.kategori.length + ' kategori. Tersimpan di aplikasi Android (aman walau data browser dihapus; hilang jika aplikasi di-uninstall).';
+      return;
+    }
     if (!navigator.storage) { el.textContent = ''; return; }
     let teks = 'Jumlah data: ' + state.transaksi.length + ' transaksi, ' + state.kategori.length + ' kategori.';
     try {
@@ -1431,7 +1473,7 @@
 
     // Saat aplikasi dibuka lagi (mis. keesokan hari), segarkan label "Hari ini" & pengingat
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { kembaliDariWa(); renderDaftar(); cekPengingatBackup(); renderInfoBackup(); setTimeout(tawarkanBackupWa, 1500); }
+      if (document.visibilityState === 'visible') { kembaliDariWa(); renderDaftar(); cekPengingatBackup(); renderInfoBackup(); setTimeout(tawarkanBackupWa, 1500); if (window.ES_APK) cekUpdateApk(); }
     });
   }
 

@@ -1,0 +1,93 @@
+name: Bangun APK Android
+
+on:
+  push:
+    branches: [main, claude/offline-finance-pwa-app-yjso6m]
+    paths:
+      - 'index.html'
+      - 'css/**'
+      - 'js/**'
+      - 'lib/**'
+      - 'icons/**'
+      - 'android/**'
+      - '.github/workflows/apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # Kunci tanda tangan disimpan terenkripsi di android/kunci/. Kata sandinya ada di
+      # secret repo ES_KEYSTORE_PASSWORD (Settings → Secrets and variables → Actions).
+      # Kunci harus selalu sama, kalau tidak APK baru tidak bisa dipasang di atas APK lama.
+      - name: Siapkan kunci tanda tangan
+        env:
+          KS_PW: ${{ secrets.ES_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_PW" ]; then
+            echo "::error::Secret ES_KEYSTORE_PASSWORD belum diisi (Settings → Secrets and variables → Actions → New repository secret)."
+            exit 1
+          fi
+          printf '%s' "$KS_PW" > "$RUNNER_TEMP/pw"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/kunci/es-keuangan.jks.enc -out "$RUNNER_TEMP/es.jks" -pass file:"$RUNNER_TEMP/pw"
+          rm -f "$RUNNER_TEMP/pw"
+          {
+            echo "ES_KEYSTORE_FILE=$RUNNER_TEMP/es.jks"
+            echo "ES_KEY_ALIAS=eskeuangan"
+          } >> "$GITHUB_ENV"
+
+      - name: Versi
+        id: versi
+        run: |
+          NAMA=$(grep -oP "APP_VERSION = '\K[^']+" js/app.js)
+          KODE=$((100 + ${{ github.run_number }}))
+          echo "nama=$NAMA" >> "$GITHUB_OUTPUT"
+          echo "kode=$KODE" >> "$GITHUB_OUTPUT"
+
+      - name: Bangun APK
+        working-directory: android
+        env:
+          ES_KEYSTORE_PASSWORD: ${{ secrets.ES_KEYSTORE_PASSWORD }}
+          ES_KEY_PASSWORD: ${{ secrets.ES_KEYSTORE_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon -PesVersionCode=${{ steps.versi.outputs.kode }} -PesVersionName=${{ steps.versi.outputs.nama }}
+          cp app/build/outputs/apk/release/app-release.apk ../es-keuangan.apk
+          rm -f "$ES_KEYSTORE_FILE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: es-keuangan-apk
+          path: es-keuangan.apk
+
+      - name: Terbitkan rilis
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ steps.versi.outputs.kode }}
+          name: ES Keuangan ${{ steps.versi.outputs.nama }} (APK ${{ steps.versi.outputs.kode }})
+          target_commitish: ${{ github.sha }}
+          make_latest: 'true'
+          files: es-keuangan.apk
+          body: |
+            Aplikasi Android ES Keuangan versi ${{ steps.versi.outputs.nama }}.
+            Unduh **es-keuangan.apk** di bawah, lalu buka file itu di HP untuk memasang.
+            Memperbarui: pasang APK baru di atas aplikasi lama (JANGAN uninstall dulu) — data tetap aman.

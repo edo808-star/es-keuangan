@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 ke bawah: data aplikasi (termasuk database WebView) ikut backup Google bila diaktifkan di HP -->
+<full-backup-content />

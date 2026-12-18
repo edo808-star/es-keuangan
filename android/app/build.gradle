@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application'
+}
+
+// File aplikasi web (index.html, css, js, lib, icons) diambil langsung dari folder utama repo,
+// jadi APK selalu berisi versi aplikasi yang sama dengan versi web.
+def webRoot = rootProject.file('..')
+def webAssets = layout.buildDirectory.dir('generated/webassets')
+
+def salinWeb = tasks.register('salinWeb', Sync) {
+    from(webRoot) {
+        include 'index.html', 'manifest.webmanifest', 'css/**', 'js/**', 'lib/**', 'icons/**'
+    }
+    into webAssets.map { it.dir('www') }
+}
+
+// Kunci tanda tangan dari variabel lingkungan (GitHub Actions secrets).
+// Kunci harus SELALU sama, kalau tidak APK baru tidak bisa dipasang di atas APK lama.
+def ksFile = System.getenv('ES_KEYSTORE_FILE')
+
+android {
+    namespace 'id.eskeuangan.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'id.eskeuangan.app'
+        minSdk 24
+        targetSdk 34
+        versionCode((project.findProperty('esVersionCode') ?: '1') as int)
+        versionName(project.findProperty('esVersionName') ?: '1.0')
+    }
+
+    signingConfigs {
+        if (ksFile) {
+            rilis {
+                storeFile file(ksFile)
+                storePassword System.getenv('ES_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ES_KEY_ALIAS')
+                keyPassword System.getenv('ES_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ksFile) signingConfig signingConfigs.rilis
+        }
+    }
+
+    sourceSets {
+        main.assets.srcDirs += webAssets
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named('preBuild') { dependsOn salinWeb }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'androidx.core:core:1.13.1'
+}

@@ -3,7 +3,7 @@
  * sehingga aplikasi bisa dibuka tanpa internet sama sekali.
  * Setiap kali ada file yang diubah, NAIKKAN nomor VERSI di bawah agar HP mengunduh versi baru.
  */
-const VERSI = 'v1.8.0';
+const VERSI = 'v1.9.0';
 const CACHE = 'es-keuangan-' + VERSI;
 
 const FILE_APP = [
@@ -11,6 +11,7 @@ const FILE_APP = [
   './index.html',
   './manifest.webmanifest',
   './css/style.css',
+  './js/android.js',
   './js/db.js',
   './js/app.js',
   './lib/chart.umd.min.js',

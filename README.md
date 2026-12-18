@@ -46,6 +46,16 @@ es-keuangan/
 
 ---
 
+## Aplikasi Android (APK)
+
+Versi APK berisi aplikasi web yang sama, tetapi datanya tersimpan **di aplikasi itu sendiri** — tidak ikut terhapus saat data/riwayat browser dihapus (hanya hilang jika aplikasi di-uninstall atau "Hapus data" aplikasi).
+
+- Dibangun otomatis oleh GitHub Actions (`.github/workflows/apk.yml`) setiap ada perubahan, lalu diterbitkan di **Releases**.
+- Unduh terbaru: `https://github.com/edo808-star/es-keuangan/releases/latest/download/es-keuangan.apk`
+- Kunci tanda tangan tersimpan terenkripsi di `android/kunci/`; kata sandinya harus diisi sebagai secret repo **`ES_KEYSTORE_PASSWORD`** (Settings → Secrets and variables → Actions). Kunci harus selalu sama supaya APK baru bisa dipasang di atas yang lama.
+- Memperbarui: pasang APK baru di atas aplikasi lama (**jangan uninstall dulu**). Aplikasi memberi tahu bila ada versi baru.
+- Pindah dari versi browser: buat backup di browser → di APK buka **Pengaturan → Restore dari File Backup**.
+
 ## 1. Upload ke Netlify Drop
 
 1. Buka **https://app.netlify.com/drop** di komputer (lebih mudah daripada di HP).
