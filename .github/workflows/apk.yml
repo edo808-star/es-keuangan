@@ -63,7 +63,7 @@ jobs:
         id: versi
         run: |
           NAMA=$(grep -oP "APP_VERSION = '\K[^']+" js/app.js)
-          KODE=$((100 + ${{ github.run_number }}))
+          KODE=$((200 + ${{ github.run_number }}))
           echo "nama=$NAMA" >> "$GITHUB_OUTPUT"
           echo "kode=$KODE" >> "$GITHUB_OUTPUT"
 
