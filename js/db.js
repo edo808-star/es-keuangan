@@ -141,17 +141,61 @@
     const t = db.transaction(['kategori', 'transaksi'], 'readwrite');
     const ks = t.objectStore('kategori');
     const ts = t.objectStore('transaksi');
+    let peta = {};
     if (mode === 'ganti') {
       ks.clear();
       ts.clear();
+    } else {
+      // Gabung: kategori backup yang namanya sama dengan kategori di HP ini dipakai ulang (tidak dobel)
+      const ada = await reqKePromise(ks.getAll());
+      const perKunci = {};
+      ada.forEach((k) => { perKunci[kunciKategori(k)] = k.id; });
+      data.kategori.forEach((k) => {
+        const id = perKunci[kunciKategori(k)];
+        if (id && id !== k.id) peta[k.id] = id;
+      });
     }
-    data.kategori.forEach((k) => ks.put(k));
-    data.transaksi.forEach((x) => ts.put(x));
+    data.kategori.forEach((k) => { if (!peta[k.id]) ks.put(k); });
+    data.transaksi.forEach((x) => {
+      if (peta[x.kategori]) x = Object.assign({}, x, { kategori: peta[x.kategori] });
+      ts.put(x);
+    });
     await selesai(t);
+    await rapikanKategori();
+  }
+
+  function kunciKategori(k) {
+    return k.jenis + '|' + String(k.nama || '').trim().toLowerCase();
+  }
+
+  /** Gabungkan kategori dobel (nama & jenis sama): transaksinya dipindah ke satu kategori, sisanya dihapus.
+   *  Mengembalikan jumlah kategori dobel yang dihapus. */
+  async function rapikanKategori() {
+    const db = await buka();
+    const t = db.transaction(['kategori', 'transaksi'], 'readwrite');
+    const ks = t.objectStore('kategori');
+    const ts = t.objectStore('transaksi');
+    const [kat, trx] = await Promise.all([reqKePromise(ks.getAll()), reqKePromise(ts.getAll())]);
+    const pakai = {};
+    trx.forEach((x) => { pakai[x.kategori] = (pakai[x.kategori] || 0) + 1; });
+    const grup = {};
+    kat.forEach((k) => { (grup[kunciKategori(k)] = grup[kunciKategori(k)] || []).push(k); });
+    const peta = {};
+    Object.values(grup).forEach((list) => {
+      if (list.length < 2) return;
+      // Pertahankan kategori yang paling banyak dipakai
+      list.sort((a, b) => (pakai[b.id] || 0) - (pakai[a.id] || 0));
+      list.slice(1).forEach((k) => { peta[k.id] = list[0].id; ks.delete(k.id); });
+    });
+    trx.forEach((x) => {
+      if (peta[x.kategori]) { x.kategori = peta[x.kategori]; ts.put(x); }
+    });
+    await selesai(t);
+    return Object.keys(peta).length;
   }
 
   window.DB = {
-    buka, semua, simpan, hapus, getMeta, setMeta, hapusKategori, impor, buatId,
+    buka, semua, simpan, hapus, getMeta, setMeta, hapusKategori, impor, rapikanKategori, buatId,
     KATEGORI_DEFAULT
   };
 })();

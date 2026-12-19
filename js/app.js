@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.9.0';
+  const APP_VERSION = '1.9.1';
   const HARI_MS = 24 * 60 * 60 * 1000;
   const BATAS_BACKUP_HARI = 7;
   const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -138,6 +138,7 @@
 
   /* ============ Data ============ */
   async function muatData() {
+    try { await DB.rapikanKategori(); } catch (ex) { console.warn('Gagal merapikan kategori dobel', ex); }
     const [kat, tx] = await Promise.all([DB.semua('kategori'), DB.semua('transaksi')]);
     state.kategori = kat;
     // Transaksi lama (sebelum ada fitur 2 buku) otomatis masuk buku Pribadi
